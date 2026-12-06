@@ -1,0 +1,22 @@
+# 로컬 개발용 PostgreSQL. 계정과 비밀번호는 개발용이므로 운영에 쓰지 마세요.
+# PC에 설치된 PostgreSQL(5432)과 충돌하지 않도록 호스트 포트를 5433으로 엽니다.
+services:
+  db:
+    image: postgres:16
+    container_name: jobfit-db
+    environment:
+      POSTGRES_USER: jobfit
+      POSTGRES_PASSWORD: jobfit
+      POSTGRES_DB: jobfit
+    ports:
+      - "5433:5432"
+    volumes:
+      - jobfit-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobfit -d jobfit"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  jobfit-pgdata:
