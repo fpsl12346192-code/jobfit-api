@@ -155,7 +155,7 @@ erDiagram
 - `location`과 `summary`를 NULL 허용으로 둔 이유: 공고는 LLM 추출 전에 먼저 저장되기 때문입니다(4장 데이터 흐름 1단계).
 - `max_experience_years`의 NULL은 "상한 없음"(예: "3년 이상")을 뜻합니다. CHECK 식이 NULL을 허용하도록 `IS NULL OR` 조건을 함께 넣었습니다. "경력 무관"은 `min = 0, max = NULL`로 표현합니다.
 - `status`는 사람이 승인하는 업무 상태입니다. 추출 기록에서 계산해 낼 수 있는 값이 아니므로 파생 열이 아니고, 따라서 3NF 위반도 아닙니다. 값은 두 가지뿐이고 앞으로도 늘어날 가능성이 낮아 별도 코드표 대신 CHECK로 제한했습니다.
-- `source_url` UQ: 같은 공고를 두 번 수집하지 않도록 막습니다.
+- `source_url` UQ: 같은 공고를 두 번 수집하지 않도록 막습니다. 현재 `POST /postings/extract`는 원문만 받으므로 URL 대신 `sha256:<원문 해시>`를 넣습니다. URL을 함께 받게 되면 URL을 넣으면 됩니다.
 
 ### 2.3 `skills` (기술)
 

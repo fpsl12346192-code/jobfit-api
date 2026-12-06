@@ -7,6 +7,9 @@ SQLAlchemy>=2.0,<2.1
 alembic>=1.13
 psycopg[binary]>=3.2
 
+# LLM (LLM_PROVIDER=anthropic일 때 사용)
+anthropic
+
 # 설정 / 검증
 pydantic>=2.7,<3
 pydantic-settings>=2.3
