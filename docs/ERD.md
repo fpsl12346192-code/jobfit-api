@@ -28,6 +28,8 @@ erDiagram
         VARCHAR title "NOT NULL"
         VARCHAR source_url UK "NOT NULL"
         TEXT raw_text "NOT NULL"
+        VARCHAR location "NULL, 원문에 없으면 NULL"
+        TEXT summary "NULL, 정확히 3줄"
         SMALLINT min_experience_years "NOT NULL, >= 0"
         SMALLINT max_experience_years "NULL, >= min"
         VARCHAR status "NOT NULL, needs_review|approved"
@@ -132,6 +134,8 @@ erDiagram
 | title | VARCHAR(300) | NN |
 | source_url | VARCHAR(1000) | NN, UQ |
 | raw_text | TEXT | NN (LLM에 넣은 공고 원문) |
+| location | VARCHAR(200) | NULL 허용 (근무지, 예: `서울 강남구`. 원문에 근무지가 없거나 아직 추출 전이면 NULL) |
+| summary | TEXT | NULL 허용 (3줄 요약, 줄바꿈 `\n`으로 구분. 추출 전이면 NULL), **CK `summary IS NULL OR array_length(string_to_array(summary, E'\n'), 1) = 3`** |
 | min_experience_years | SMALLINT | NN, 기본값 0, **CK `min_experience_years >= 0`** |
 | max_experience_years | SMALLINT | NULL 허용(상한 없음), **CK `max_experience_years IS NULL OR max_experience_years >= min_experience_years`** |
 | status | VARCHAR(20) | NN, 기본값 `'needs_review'`, **CK `status IN ('needs_review', 'approved')`**, **IX** |
@@ -146,6 +150,9 @@ erDiagram
 - **1NF**: 기술 목록을 `"Python, Django, AWS"` 같은 문자열 한 칸에 넣지 않습니다. 그런 열은 값이 원자적이지 않습니다. 기술별로 필수와 우대를 구분할 수도 없고, 기술로 검색하려면 `LIKE '%Java%'`를 써야 해서 `JavaScript`까지 잘못 걸립니다. 그래서 기술은 `job_posting_skills`로 뺐습니다.
 - **3NF**: 회사 이름 같은 회사 속성은 두지 않고 `company_id`만 둡니다(2.1 참고).
 - 경력 범위는 공고 하나에 한 쌍만 있고 `posting_id`에 직접 종속합니다. 그래서 별도 표로 빼지 않았습니다.
+- **근무지(`location`)**: 공고 하나에 하나이고 `posting_id`에 직접 종속하므로 이 표의 열로 두었습니다. 회사 본사 주소가 아니라 공고마다 정해지는 값이라 `companies`에 두지 않았습니다. 같은 회사라도 공고마다 근무지가 다를 수 있습니다. 근무지가 여러 곳인 공고(`서울 / 판교`)는 원문 표기 그대로 한 값으로 저장합니다. 근무지별 필터링이 필요해지면 그때 1NF에 맞춰 `posting_locations(posting_id FK, location)` 표로 분리합니다.
+- **3줄 요약(`summary`)**: `summary_line1`~`summary_line3` 세 열로 나누지 않았습니다. 같은 성격의 값을 번호 붙은 열로 늘어놓으면 반복 그룹이 되어 1NF에 어긋나기 때문입니다. 요약은 줄 단위로 검색하거나 집계하지 않고 항상 통째로 보여 주는 문장이므로 TEXT 한 칸에 원자값으로 저장합니다. "정확히 3줄"이라는 조건은 CHECK 제약으로 DB가 직접 보장합니다.
+- `location`과 `summary`를 NULL 허용으로 둔 이유: 공고는 LLM 추출 전에 먼저 저장되기 때문입니다(4장 데이터 흐름 1단계).
 - `max_experience_years`의 NULL은 "상한 없음"(예: "3년 이상")을 뜻합니다. CHECK 식이 NULL을 허용하도록 `IS NULL OR` 조건을 함께 넣었습니다. "경력 무관"은 `min = 0, max = NULL`로 표현합니다.
 - `status`는 사람이 승인하는 업무 상태입니다. 추출 기록에서 계산해 낼 수 있는 값이 아니므로 파생 열이 아니고, 따라서 3NF 위반도 아닙니다. 값은 두 가지뿐이고 앞으로도 늘어날 가능성이 낮아 별도 코드표 대신 CHECK로 제한했습니다.
 - `source_url` UQ: 같은 공고를 두 번 수집하지 않도록 막습니다.
@@ -270,7 +277,7 @@ ENUM `extraction_issue_type`
 | 표 | PK | FK | UNIQUE | CHECK | 인덱스 |
 |---|---|---|---|---|---|
 | companies | company_id | – | name | – | (PK, UQ 자동) |
-| job_postings | posting_id | company_id | source_url | min ≥ 0 / max IS NULL OR max ≥ min / status ∈ {needs_review, approved} | status, company_id |
+| job_postings | posting_id | company_id | source_url | min ≥ 0 / max IS NULL OR max ≥ min / status ∈ {needs_review, approved} / summary는 NULL 또는 3줄 | status, company_id |
 | skills | skill_id | – | name | – | (PK, UQ 자동) |
 | job_posting_skills | (posting_id, skill_id) | posting_id, skill_id | 복합 PK | requirement_type ∈ {required, preferred} | (skill_id, requirement_type) |
 | candidate_profiles | profile_id | – | email | experience_years ≥ 0 | (PK, UQ 자동) |
@@ -282,6 +289,6 @@ ENUM `extraction_issue_type`
 
 1. 공고를 수집하면 `job_postings`에 `status = 'needs_review'`로 저장합니다.
 2. LLM 추출을 실행할 때마다 `llm_extractions`에 행을 하나 추가하고 원문 응답과 토큰 수를 남깁니다. 검증에서 걸린 문제는 한 건당 한 행씩 `extraction_issues`에 남깁니다.
-3. 검증을 통과한 결과로 `job_posting_skills`와 경력 범위를 채웁니다.
+3. 검증을 통과한 결과로 `job_posting_skills`, 경력 범위, 근무지(`location`), 3줄 요약(`summary`)을 채웁니다.
 4. 사람이 검토한 뒤 `status`를 `'approved'`로 바꿉니다.
 5. 매칭: `profile_skills.skill_id = job_posting_skills.skill_id`로 조인하고, 두 표의 `skill_id` 인덱스를 사용합니다. 대상은 `status = 'approved'`인 공고로 한정하며, 이때 `status` 인덱스를 사용합니다.
