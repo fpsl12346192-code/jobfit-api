@@ -9,7 +9,7 @@ from app.repositories.posting_repository import PostingRepository
 from app.schemas import ExtractRequest, PostingDetail, PostingListItem
 from app.services.posting_service import PostingService
 
-# 오류(404 없는 공고, 409 중복, 502/504 LLM 실패, 422 입력 오류)는 app/errors.py의 핸들러가 응답으로 바꾼다.
+# 오류(404 없는 공고, 409 중복, 502 LLM 실패, 422 입력 오류)는 app/errors.py의 핸들러가 응답으로 바꾼다.
 router = APIRouter(prefix="/postings", tags=["postings"])
 
 

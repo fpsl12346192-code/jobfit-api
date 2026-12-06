@@ -47,6 +47,13 @@ class AnthropicLLMClient(LLMClient):
             raise LLMError(f"LLM API 오류 (HTTP {exc.status_code})") from exc
         except anthropic.APIConnectionError as exc:
             raise LLMError("LLM API에 연결할 수 없습니다") from exc
+        except anthropic.AnthropicError as exc:
+            raise LLMError("LLM API 호출에 실패했습니다") from exc
+        except TypeError as exc:
+            # API 키도 로그인 프로필도 없으면 SDK가 요청 직전에 TypeError를 던진다.
+            if "authentication" not in str(exc):
+                raise
+            raise LLMError("LLM API 인증 정보가 없습니다. API 키나 로그인 상태를 확인하세요") from exc
 
         if response.stop_reason == "refusal":
             raise LLMError("LLM이 이 요청을 처리하지 않았습니다(refusal)")

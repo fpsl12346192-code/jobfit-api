@@ -17,14 +17,14 @@ def test_valid_response_is_parsed_without_retry() -> None:
 
 def test_code_fence_is_accepted() -> None:
     client = ScriptedClient([f"```json\n{VALID_JSON}\n```"])
-    assert client.extract("원문").llm_calls == 1
+    client.extract("원문")
+    assert client.calls == 1
 
 
 def test_format_error_is_retried_once_and_tokens_are_summed() -> None:
     client = ScriptedClient(["이건 JSON이 아님", VALID_JSON])
     outcome = client.extract("원문")
     assert client.calls == 2
-    assert outcome.llm_calls == 2
     assert (outcome.input_tokens, outcome.output_tokens) == (20, 10)
 
 
@@ -72,3 +72,18 @@ def test_sample_3_triggers_review_issues() -> None:
 
     issue_types = {issue.issue_type.value for issue in validate_extraction(text, result)}
     assert issue_types == {"missing_required_field", "duplicate_skill_type"}
+
+
+def test_anthropic_client_without_credentials_raises_llm_error() -> None:
+    from app.llm.anthropic_client import AnthropicLLMClient
+    from app.llm.base import LLMError
+
+    class NoCredentialsMessages:
+        def create(self, **kwargs):
+            raise TypeError("Could not resolve authentication method. Expected one of api_key ...")
+
+    client = AnthropicLLMClient(model="claude-opus-5-5", api_key="test-key", timeout=30)
+    client._client = type("Fake", (), {"beta": type("Beta", (), {"messages": NoCredentialsMessages()})()})()
+
+    with pytest.raises(LLMError):
+        client.extract("원문")

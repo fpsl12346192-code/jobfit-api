@@ -84,12 +84,13 @@ def test_llm_format_failure_returns_502(api: TestClient) -> None:
     assert llm.calls == 2  # 형식 오류는 1번 재시도한다
 
 
-def test_llm_timeout_returns_504(api: TestClient) -> None:
+def test_llm_timeout_returns_502(api: TestClient) -> None:
     use_llm(ScriptedClient([LLMTimeoutError("LLM이 30초 안에 답하지 않았습니다")]))
 
     response = api.post("/postings/extract", json={"text": read_sample("posting_1_backend.txt")})
 
-    assert_error(response, 504, "llm_timeout")
+    assert_error(response, 502, "llm_failed")
+    assert "30초" in response.json()["error"]["message"]
 
 
 def test_request_log_has_method_path_status_and_time(api: TestClient, caplog: pytest.LogCaptureFixture) -> None:

@@ -1,10 +1,19 @@
 from collections.abc import Iterable, Sequence
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Company, JobPosting, JobPostingSkill, LlmExtraction, Skill
 from app.repositories.skill_repository import get_or_create_skills
+
+
+class SourceUrlTakenError(Exception):
+    """같은 원문(source_url)의 공고가 이미 저장돼 있다."""
+
+    def __init__(self, posting_id: int) -> None:
+        super().__init__(f"source_url already used by posting {posting_id}")
+        self.posting_id = posting_id
 
 
 class PostingRepository:
@@ -25,11 +34,22 @@ class PostingRepository:
     def get_or_create_skills(self, names: Iterable[str]) -> dict[str, Skill]:
         return get_or_create_skills(self.db, names)
 
-    def add_posting(self, posting: JobPosting) -> JobPosting:
-        """공고와 그에 딸린 기술 연결, 추출 기록, 검증 문제를 함께 저장한다(커밋은 하지 않음)."""
-        self.db.add(posting)
-        self.db.flush()
-        return posting
+    def save_new_posting(self, posting: JobPosting) -> int:
+        """공고와 그에 딸린 기술 연결, 추출 기록, 검증 문제를 함께 저장하고 커밋한다.
+
+        같은 source_url의 공고가 먼저 저장됐으면 롤백하고 SourceUrlTakenError를 던진다.
+        """
+        source_url = posting.source_url
+        try:
+            self.db.add(posting)
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            existing_id = self.find_id_by_source_url(source_url)
+            if existing_id is None:
+                raise
+            raise SourceUrlTakenError(existing_id) from None
+        return posting.posting_id
 
     def list_postings(self, status: str | None, limit: int, offset: int) -> Sequence[JobPosting]:
         query = select(JobPosting).options(selectinload(JobPosting.company))
@@ -53,6 +73,3 @@ class PostingRepository:
 
     def commit(self) -> None:
         self.db.commit()
-
-    def rollback(self) -> None:
-        self.db.rollback()

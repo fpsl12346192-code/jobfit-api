@@ -1,9 +1,7 @@
 import hashlib
 
-from sqlalchemy.exc import IntegrityError
-
-from app.errors import ConflictError, LLMFailedError, LLMTimeoutAppError, NotFoundError
-from app.llm.base import LLMClient, LLMError, LLMTimeoutError
+from app.errors import ConflictError, LLMFailedError, NotFoundError
+from app.llm.base import LLMClient, LLMError
 from app.models import (
     ExtractionIssue,
     JobPosting,
@@ -12,7 +10,7 @@ from app.models import (
     PostingStatus,
     RequirementType,
 )
-from app.repositories.posting_repository import PostingRepository
+from app.repositories.posting_repository import PostingRepository, SourceUrlTakenError
 from app.schemas import ExtractionOut, IssueOut, PostingDetail, PostingListItem
 from app.services.extraction_validation import validate_extraction
 from app.skill_catalog import normalize_skill
@@ -57,8 +55,6 @@ class PostingService:
 
         try:
             outcome = self.llm.extract(text)
-        except LLMTimeoutError as exc:
-            raise LLMTimeoutAppError(str(exc)) from exc
         except LLMError as exc:
             raise LLMFailedError(str(exc)) from exc
 
@@ -106,17 +102,12 @@ class PostingService:
         )
 
         try:
-            self.repository.add_posting(posting)
-            self.repository.commit()
-        except IntegrityError:
+            posting_id = self.repository.save_new_posting(posting)
+        except SourceUrlTakenError as exc:
             # 같은 원문이 동시에 두 번 들어온 경우
-            self.repository.rollback()
-            existing_id = self.repository.find_id_by_source_url(key)
-            if existing_id is not None:
-                raise DuplicatePostingError(existing_id) from None
-            raise
+            raise DuplicatePostingError(exc.posting_id) from None
 
-        return self.get(posting.posting_id)
+        return self.get(posting_id)
 
     def list_postings(self, status: PostingStatus | None, limit: int, offset: int) -> list[PostingListItem]:
         postings = self.repository.list_postings(status.value if status else None, limit, offset)

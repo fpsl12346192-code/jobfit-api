@@ -2,7 +2,6 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import OperationalError
 
 from app.main import app
 from app.routers.health import get_health_service
@@ -13,9 +12,8 @@ class FakeRepository:
     def __init__(self, fail: bool) -> None:
         self.fail = fail
 
-    def ping(self) -> None:
-        if self.fail:
-            raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+    def is_reachable(self) -> bool:
+        return not self.fail
 
 
 @pytest.fixture

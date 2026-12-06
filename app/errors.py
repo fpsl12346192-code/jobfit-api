@@ -33,13 +33,10 @@ class ConflictError(AppError):
 
 
 class LLMFailedError(AppError):
+    """LLM 호출 실패(시간 초과, 형식 오류, 인증·API 오류)는 모두 502로 응답한다."""
+
     status_code = status.HTTP_502_BAD_GATEWAY
     code = "llm_failed"
-
-
-class LLMTimeoutAppError(AppError):
-    status_code = status.HTTP_504_GATEWAY_TIMEOUT
-    code = "llm_timeout"
 
 
 def error_body(code: str, message: str) -> dict:

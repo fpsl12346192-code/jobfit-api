@@ -45,7 +45,6 @@ class ExtractionOutcome:
     output_tokens: int
     model_name: str
     prompt_version: str
-    llm_calls: int
 
 
 _CODE_FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
@@ -111,7 +110,6 @@ class LLMClient(ABC):
                 output_tokens=output_tokens,
                 model_name=raw.model_name,
                 prompt_version=self.prompt_version,
-                llm_calls=call_no,
             )
 
         raise LLMFormatError(

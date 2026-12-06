@@ -19,7 +19,8 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-engine = create_engine(get_settings().database_url, pool_pre_ping=True)
+# hide_parameters: SQL 오류 메시지(로그)에 바인드 값이 찍히지 않게 한다. 값에는 공고 원문 전체가 들어갈 수 있다.
+engine = create_engine(get_settings().database_url, pool_pre_ping=True, hide_parameters=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
