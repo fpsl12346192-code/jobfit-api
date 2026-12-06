@@ -12,6 +12,12 @@ DB 설계는 [docs/ERD.md](docs/ERD.md)에 있습니다.
 | `GET /postings` | 공고 목록 (`?status=needs_review`, `limit`, `offset`) |
 | `GET /postings/{id}` | 공고 상세 (기술, 요약, 최근 추출 기록과 검증 문제) |
 | `PATCH /postings/{id}/approve` | 검토가 끝난 공고를 approved로 변경 |
+| `POST /profiles` | 구직자 프로필 등록 `{"name", "career_years", "skills": []}` |
+| `GET /profiles/{id}` | 프로필 조회 |
+| `GET /profiles/{id}/matches?limit=10` | approved 공고와의 매칭 점수(100점 만점) 순위, 일치한 기술·부족한 필수 기술 포함 |
+| `GET /stats/skills?limit=10` | approved 공고에서 많이 요구하는 기술 순위 |
+
+매칭 점수는 필수 기술 일치 비율 × 70 + 우대 기술 일치 비율 × 20 + 경력 범위 안이면 10입니다. 매칭과 기술 순위는 SQL 한 번(JOIN + GROUP BY)으로 계산합니다. SQL과 설명은 [docs/QUERIES.md](docs/QUERIES.md)에 있습니다.
 
 ## 추출과 검증 흐름
 
@@ -142,6 +148,15 @@ Invoke-RestMethod "http://localhost:8000/postings?status=needs_review"
 Invoke-RestMethod -Method Patch http://localhost:8000/postings/3/approve
 ```
 
+프로필을 만들고 매칭 결과를 봅니다.
+
+```powershell
+$profileBody = [System.Text.Encoding]::UTF8.GetBytes((@{ name = "홍길동"; career_years = 4; skills = @("Python", "FastAPI", "도커", "SQL") } | ConvertTo-Json))
+$created = Invoke-RestMethod -Method Post -Uri http://localhost:8000/profiles -ContentType "application/json; charset=utf-8" -Body $profileBody
+Invoke-RestMethod "http://localhost:8000/profiles/$($created.id)/matches?limit=10" | ConvertTo-Json -Depth 5
+Invoke-RestMethod "http://localhost:8000/stats/skills?limit=10"
+```
+
 같은 파일을 두 번 보내면 409가 나옵니다. 다시 해 보려면 DB를 비우세요(`alembic downgrade base`, `alembic upgrade head`).
 
 ### 테스트
@@ -151,7 +166,7 @@ pytest
 ```
 
 - DB 없이 도는 테스트: health, 기술 이름 정규화, 검증 규칙 4가지, LLM 응답 파싱과 1회 재시도, 샘플 3개의 mock 추출 결과
-- DB 통합 테스트([tests/test_postings_api.py](tests/test_postings_api.py)): `TEST_DATABASE_URL`이 있을 때만 돕니다. 운영 DB와 다른 빈 DB를 만들어 지정하세요. 테스트가 표를 만들고 끝나면 지웁니다.
+- DB 통합 테스트([tests/test_postings_api.py](tests/test_postings_api.py), [tests/test_profiles_api.py](tests/test_profiles_api.py)): 매칭 점수와 기술 순위 SQL은 이 테스트로만 확인됩니다. `TEST_DATABASE_URL`이 있을 때만 돕니다. 운영 DB와 다른 빈 DB를 만들어 지정하세요. 테스트가 표를 만들고 끝나면 지웁니다.
 
 ```powershell
 psql -U postgres -c "CREATE DATABASE jobfit_test OWNER jobfit;"

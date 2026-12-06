@@ -9,6 +9,11 @@ def read_sample(name: str) -> str:
     return (SAMPLES_DIR / name).read_text(encoding="utf-8")
 
 
+def post_sample(client, name: str):
+    """samples/의 공고를 POST /postings/extract로 보낸다."""
+    return client.post("/postings/extract", json={"text": read_sample(name)})
+
+
 def make_result(**overrides) -> ExtractionResult:
     data = {
         "company_name": "테스트회사",

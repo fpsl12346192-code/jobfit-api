@@ -1,31 +1,11 @@
 """POST /postings/extract 등 공고 API 통합 테스트. TEST_DATABASE_URL이 있어야 돈다."""
 
-from collections.abc import Iterator
-
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db import get_db
-from app.llm import get_llm_client
-from app.llm.mock_client import MockLLMClient
-from app.main import app
 from app.models import Skill
-from tests.helpers import read_sample
-
-
-@pytest.fixture
-def client(db_session: Session) -> Iterator[TestClient]:
-    app.dependency_overrides[get_db] = lambda: db_session
-    app.dependency_overrides[get_llm_client] = MockLLMClient
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-
-
-def post_sample(client: TestClient, name: str):
-    return client.post("/postings/extract", json={"text": read_sample(name)})
+from tests.helpers import post_sample
 
 
 def test_extract_clean_posting_is_approved(client: TestClient) -> None:

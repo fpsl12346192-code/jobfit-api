@@ -93,6 +93,55 @@ class PostingListItem(BaseModel):
     created_at: datetime
 
 
+class ProfileCreate(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    career_years: CareerYears
+    skills: list[SkillName] = Field(default_factory=list, max_length=50)
+
+
+class ProfileOut(BaseModel):
+    id: int
+    name: str
+    career_years: int
+    skills: list[str]
+    created_at: datetime
+
+
+class ScoreDetail(BaseModel):
+    required: float = Field(description="필수 기술 일치 비율 × 70")
+    preferred: float = Field(description="우대 기술 일치 비율 × 20")
+    career: float = Field(description="경력이 공고 범위 안이면 10")
+
+
+class MatchOut(BaseModel):
+    posting_id: int
+    company_name: str
+    title: str
+    location: str | None
+    career_min_years: int
+    career_max_years: int | None
+    score: float
+    score_detail: ScoreDetail
+    required_matched: int
+    required_total: int
+    preferred_matched: int
+    preferred_total: int
+    matched_skills: list[str]
+    missing_required_skills: list[str]
+
+
+class ProfileMatchesResponse(BaseModel):
+    profile_id: int
+    matches: list[MatchOut]
+
+
+class SkillStat(BaseModel):
+    skill: str
+    posting_count: int = Field(description="이 기술을 요구하는 approved 공고 수(필수+우대)")
+    required_count: int
+    preferred_count: int
+
+
 class PostingDetail(PostingListItem):
     updated_at: datetime
     required_skills: list[str]

@@ -8,11 +8,15 @@ os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://test:test@localhost:
 # 테스트는 항상 mock LLM을 쓴다(.env의 LLM_PROVIDER와 무관하게).
 os.environ["LLM_PROVIDER"] = "mock"
 
+from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app import models  # noqa: E402, F401  표를 metadata에 등록
-from app.db import Base  # noqa: E402
+from app.db import Base, get_db  # noqa: E402
+from app.llm import get_llm_client  # noqa: E402
+from app.llm.mock_client import MockLLMClient  # noqa: E402
+from app.main import app  # noqa: E402
 
 
 @pytest.fixture
@@ -32,3 +36,13 @@ def db_session() -> Iterator[Session]:
         yield session
     Base.metadata.drop_all(engine)
     engine.dispose()
+
+
+@pytest.fixture
+def client(db_session: Session) -> Iterator[TestClient]:
+    """테스트 DB 세션과 mock LLM을 쓰는 API 클라이언트."""
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_llm_client] = MockLLMClient
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
