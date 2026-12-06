@@ -81,6 +81,32 @@ def test_profile_without_skills_gets_only_career_points(client: TestClient, post
     assert all(m["matched_skills"] == [] for m in matches)
 
 
+NO_REQUIRED_SKILL_POSTING = """회사명: 예시상사
+포지션: 기술 영업 담당자
+근무지: 부산
+경력: 2~5년
+
+[자격요건]
+- 고객사 영업 경험
+
+[우대사항]
+- 운전면허 소지
+"""
+
+
+def test_posting_without_required_skills_gets_zero_required_points(client: TestClient) -> None:
+    created = client.post("/postings/extract", json={"text": NO_REQUIRED_SKILL_POSTING}).json()
+    assert created["status"] == "approved"
+    assert created["required_skills"] == [] and created["preferred_skills"] == []
+    profile_id = create_profile(client)
+
+    [match] = client.get(f"/profiles/{profile_id}/matches").json()["matches"]
+
+    # 필수 0개 → 0점(만점 아님), 우대 0개 → 20점, 경력 4년은 2~5년 안 → 10점
+    assert match["score_detail"] == {"required": 0.0, "preferred": 20.0, "career": 10.0}
+    assert match["score"] == pytest.approx(30.0)
+
+
 def test_missing_profile_returns_404(client: TestClient) -> None:
     for path in ("/profiles/999", "/profiles/999/matches"):
         response = client.get(path)

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["mock", "anthropic"] = "mock"
     # 비워 두면 Anthropic SDK가 ANTHROPIC_API_KEY 환경 변수나 `ant auth login` 프로필을 찾아 쓴다.
     anthropic_api_key: SecretStr | None = None
-    anthropic_model: str = "claude-opus-5-5"
+    anthropic_model: str = "claude-haiku-5-5"
     llm_timeout_seconds: float = 30.0
 
 

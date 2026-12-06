@@ -82,8 +82,8 @@ def test_anthropic_client_without_credentials_raises_llm_error() -> None:
         def create(self, **kwargs):
             raise TypeError("Could not resolve authentication method. Expected one of api_key ...")
 
-    client = AnthropicLLMClient(model="claude-opus-5-5", api_key="test-key", timeout=30)
-    client._client = type("Fake", (), {"beta": type("Beta", (), {"messages": NoCredentialsMessages()})()})()
+    client = AnthropicLLMClient(model="claude-haiku-5-5", api_key="test-key", timeout=30)
+    client._client = type("Fake", (), {"messages": NoCredentialsMessages()})()
 
     with pytest.raises(LLMError):
         client.extract("원문")

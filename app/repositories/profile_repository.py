@@ -53,7 +53,7 @@ scored AS (
         COALESCE(sm.preferred_matched, 0)        AS preferred_matched,
         COALESCE(sm.matched_skills, '{}')        AS matched_skills,
         COALESCE(sm.missing_required_skills, '{}') AS missing_required_skills,
-        CASE WHEN COALESCE(sm.required_total, 0) = 0 THEN 70.0
+        CASE WHEN COALESCE(sm.required_total, 0) = 0 THEN 0.0
              ELSE 70.0 * sm.required_matched / sm.required_total
         END                                      AS required_score,
         CASE WHEN COALESCE(sm.preferred_total, 0) = 0 THEN 20.0

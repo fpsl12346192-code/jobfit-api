@@ -10,7 +10,7 @@ from app.models import (
     PostingStatus,
     RequirementType,
 )
-from app.repositories.posting_repository import PostingRepository, SourceUrlTakenError
+from app.repositories.posting_repository import PostingRepository, SourceHashTakenError
 from app.schemas import ExtractionOut, IssueOut, PostingDetail, PostingListItem
 from app.services.extraction_validation import validate_extraction
 from app.skill_catalog import normalize_skill
@@ -32,8 +32,8 @@ class DuplicatePostingError(ConflictError):
         self.posting_id = posting_id
 
 
-def source_key(text: str) -> str:
-    """공고 원문을 구분하는 키. 요청에 URL이 없으므로 원문 해시를 job_postings.source_url에 넣는다."""
+def source_hash(text: str) -> str:
+    """공고 원문을 구분하는 해시. job_postings.source_hash에 넣는다."""
     normalized = "\n".join(line.rstrip() for line in text.strip().splitlines())
     return "sha256:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
@@ -48,8 +48,8 @@ class PostingService:
         self.llm = llm
 
     def extract(self, text: str) -> PostingDetail:
-        key = source_key(text)
-        existing_id = self.repository.find_id_by_source_url(key)
+        key = source_hash(text)
+        existing_id = self.repository.find_id_by_source_hash(key)
         if existing_id is not None:
             raise DuplicatePostingError(existing_id)
 
@@ -74,7 +74,7 @@ class PostingService:
         posting = JobPosting(
             company=self.repository.get_or_create_company(result.company_name or UNKNOWN_COMPANY),
             title=result.title or UNKNOWN_TITLE,
-            source_url=key,
+            source_hash=key,
             raw_text=text,
             location=result.location,
             summary="\n".join(result.summary),
@@ -103,7 +103,7 @@ class PostingService:
 
         try:
             posting_id = self.repository.save_new_posting(posting)
-        except SourceUrlTakenError as exc:
+        except SourceHashTakenError as exc:
             # 같은 원문이 동시에 두 번 들어온 경우
             raise DuplicatePostingError(exc.posting_id) from None
 
@@ -170,7 +170,7 @@ def _to_detail(posting: JobPosting) -> PostingDetail:
         updated_at=posting.updated_at,
         required_skills=skills_of(RequirementType.REQUIRED),
         preferred_skills=skills_of(RequirementType.PREFERRED),
-        summary=posting.summary.split("\n") if posting.summary else [],
+        summary=posting.summary.split("\n"),
         raw_text=posting.raw_text,
         latest_extraction=latest_out,
     )

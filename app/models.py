@@ -45,7 +45,6 @@ class Company(Base):
 
     company_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(String(200), unique=True)
-    website_url: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     job_postings: Mapped[list["JobPosting"]] = relationship(back_populates="company")
@@ -61,7 +60,7 @@ class JobPosting(Base):
         ),
         CheckConstraint("status IN ('needs_review', 'approved')", name="status_valid"),
         CheckConstraint(
-            "summary IS NULL OR array_length(string_to_array(summary, E'\\n'), 1) = 3",
+            "array_length(string_to_array(summary, E'\\n'), 1) = 3",
             name="summary_three_lines",
         ),
         Index("ix_job_postings_status", "status"),
@@ -73,10 +72,11 @@ class JobPosting(Base):
         BigInteger, ForeignKey("companies.company_id", ondelete="RESTRICT")
     )
     title: Mapped[str] = mapped_column(String(300))
-    source_url: Mapped[str] = mapped_column(String(1000), unique=True)
+    # 원문의 SHA-256 해시("sha256:" + 64자리 16진수). 같은 원문을 두 번 저장하지 않도록 막는다.
+    source_hash: Mapped[str] = mapped_column(String(1000), unique=True)
     raw_text: Mapped[str] = mapped_column(Text)
     location: Mapped[str | None] = mapped_column(String(200))
-    summary: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
     min_experience_years: Mapped[int] = mapped_column(SmallInteger, server_default="0")
     max_experience_years: Mapped[int | None] = mapped_column(SmallInteger)
     status: Mapped[str] = mapped_column(String(20), server_default=PostingStatus.NEEDS_REVIEW.value)
@@ -99,7 +99,6 @@ class Skill(Base):
 
     skill_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
-    category: Mapped[str | None] = mapped_column(String(50))
 
 
 class JobPostingSkill(Base):
@@ -127,7 +126,6 @@ class CandidateProfile(Base):
 
     profile_id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     display_name: Mapped[str] = mapped_column(String(100))
-    email: Mapped[str | None] = mapped_column(String(255), unique=True)
     experience_years: Mapped[int] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -182,13 +180,13 @@ class ExtractionIssue(Base):
     __tablename__ = "extraction_issues"
     __table_args__ = (
         UniqueConstraint(
-            "extraction_log_id", "issue_type", "field_name", "detail", name="uq_extraction_issues"
+            "extraction_id", "issue_type", "field_name", "detail", name="uq_extraction_issues"
         ),
-        Index("ix_extraction_issues_extraction_log_id", "extraction_log_id"),
+        Index("ix_extraction_issues_extraction_id", "extraction_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    extraction_log_id: Mapped[int] = mapped_column(
+    extraction_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("llm_extractions.extraction_id", ondelete="CASCADE")
     )
     issue_type: Mapped[IssueType] = mapped_column(

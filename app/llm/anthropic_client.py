@@ -5,9 +5,6 @@ import anthropic
 from app.llm.base import LLMClient, LLMError, LLMTimeoutError, RawCompletion
 from app.llm.prompt import EXTRACTION_JSON_SCHEMA, PROMPT_VERSION, SYSTEM_PROMPT, build_user_message
 
-# 안전 분류기가 요청을 거절하면 API가 같은 호출 안에서 다른 모델로 다시 처리한다(서버 측 fallback, 베타).
-_FALLBACK_BETA = "server-side-fallback-2026-07-01"
-
 
 class AnthropicLLMClient(LLMClient):
     prompt_version = PROMPT_VERSION
@@ -25,7 +22,7 @@ class AnthropicLLMClient(LLMClient):
 
     def _complete(self, posting_text: str) -> RawCompletion:
         try:
-            response = self._client.beta.messages.create(
+            response = self._client.messages.create(
                 model=self._model,
                 max_tokens=16000,
                 system=SYSTEM_PROMPT,
@@ -34,8 +31,6 @@ class AnthropicLLMClient(LLMClient):
                     "effort": "low",
                     "format": {"type": "json_schema", "schema": EXTRACTION_JSON_SCHEMA},
                 },
-                betas=[_FALLBACK_BETA],
-                fallbacks="default",
             )
         except anthropic.APITimeoutError as exc:
             raise LLMTimeoutError(f"LLM이 {self._timeout:g}초 안에 답하지 않았습니다") from exc

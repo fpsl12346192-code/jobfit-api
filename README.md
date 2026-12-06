@@ -25,7 +25,7 @@ LLM 결과를 그대로 믿지 않습니다. 원문과 대조해 검증하고, �
 | 웹 프레임워크 | FastAPI |
 | DB | PostgreSQL, SQLAlchemy 2.0, Alembic |
 | 검증 | Pydantic v2, pydantic-settings |
-| LLM | Anthropic Claude API (`claude-opus-5-5`), API 키 없이 쓰는 규칙 기반 mock |
+| LLM | Anthropic Claude API (기본 `claude-haiku-5-5`), API 키 없이 쓰는 규칙 기반 mock |
 | 테스트 | pytest, FastAPI TestClient |
 
 서버 코드는 Router / Service / Repository 3계층으로 나눴습니다.
@@ -51,7 +51,6 @@ erDiagram
     companies {
         BIGINT company_id PK
         VARCHAR name UK "NOT NULL"
-        VARCHAR website_url "NULL"
         TIMESTAMPTZ created_at "NOT NULL"
     }
 
@@ -59,10 +58,10 @@ erDiagram
         BIGINT posting_id PK
         BIGINT company_id FK "NOT NULL"
         VARCHAR title "NOT NULL"
-        VARCHAR source_url UK "NOT NULL"
+        VARCHAR source_hash UK "NOT NULL, 원문 SHA-256"
         TEXT raw_text "NOT NULL"
         VARCHAR location "NULL, 원문에 없으면 NULL"
-        TEXT summary "NULL, 정확히 3줄"
+        TEXT summary "NOT NULL, 정확히 3줄"
         SMALLINT min_experience_years "NOT NULL, >= 0"
         SMALLINT max_experience_years "NULL, >= min"
         VARCHAR status "NOT NULL, needs_review|approved"
@@ -73,7 +72,6 @@ erDiagram
     skills {
         BIGINT skill_id PK
         VARCHAR name UK "NOT NULL, 정규화된 이름"
-        VARCHAR category "NULL"
     }
 
     job_posting_skills {
@@ -85,7 +83,6 @@ erDiagram
     candidate_profiles {
         BIGINT profile_id PK
         VARCHAR display_name "NOT NULL"
-        VARCHAR email UK "NULL"
         SMALLINT experience_years "NOT NULL, >= 0"
         TIMESTAMPTZ created_at "NOT NULL"
     }
@@ -109,7 +106,7 @@ erDiagram
 
     extraction_issues {
         BIGINT id PK
-        BIGINT extraction_log_id FK "NOT NULL, CASCADE"
+        BIGINT extraction_id FK "NOT NULL, CASCADE"
         extraction_issue_type issue_type "NOT NULL, ENUM"
         VARCHAR field_name "NOT NULL"
         VARCHAR detail "NOT NULL"
@@ -122,7 +119,10 @@ erDiagram
 - **검증 문제는 JSONB가 아니라 별도 표 `extraction_issues`에 둡니다.** 문제 종류는 ENUM이고, 종류별 집계와 인덱스 조회가 됩니다. ([2.8절](docs/ERD.md#28-extraction_issues-추출-검증-문제))
 - **회사 이름은 UNIQUE입니다.** 사업자등록번호를 받을 수 없어 이름으로 구분합니다. 이 방식의 한계와 개선 방향은 [2.1절](docs/ERD.md#21-companies-회사)에 적었습니다.
 - **경력 범위는 CHECK 제약으로 막습니다.** `min >= 0`, `max >= min`입니다.
-- **인덱스는 자주 조회하는 열에 둡니다.** `status`와 연결 표의 `skill_id`, `extraction_log_id`에 걸었습니다.
+- **인덱스는 자주 조회하는 열에 둡니다.** `status`와 연결 표의 `skill_id`, `extraction_id`에 걸었습니다.
+- **같은 원문은 한 번만 저장합니다.** 원문의 SHA-256 해시를 `source_hash`(UNIQUE)에 넣습니다.
+
+코드 리뷰를 받은 뒤 `0002` 마이그레이션으로 고친 것이 있습니다. 열 이름을 실제 값에 맞게 정리하고, 쓰지 않는 열 세 개를 지우고, `summary`를 NOT NULL로 바꿨습니다. 무엇을 왜 바꿨는지는 [ERD 변경 이력](docs/ERD.md#5-변경-이력)에 있습니다.
 
 매칭·통계 SQL과 그 설명은 [docs/QUERIES.md](docs/QUERIES.md)에 있습니다.
 
@@ -217,6 +217,8 @@ erDiagram
 ### 3. 매칭 `GET /profiles/1/matches?limit=10`
 
 점수는 **필수 기술 일치 비율 × 70 + 우대 기술 일치 비율 × 20 + 경력이 범위 안이면 10**입니다. approved 공고만 대상으로, SQL 한 번(JOIN + GROUP BY)으로 계산합니다.
+
+공고에 필수 기술이 하나도 없으면 필수 점수는 0점입니다. 비교할 근거가 없는 공고가 70점을 받아 순위 위로 올라가지 않게 하기 위해서입니다. 우대 기술이 없으면 우대 점수는 20점 만점입니다. 이유는 [docs/QUERIES.md](docs/QUERIES.md#필수-기술이-0개인-공고는-필수-점수-0점)에 적었습니다.
 
 ```json
 {
@@ -330,7 +332,7 @@ INFO 수준으로 표준 출력에 남깁니다.
 
 ```text
 2026-12-06 10:00:00,000 INFO [app.request] POST /postings/extract 201 812.4ms
-2026-12-06 10:00:00,000 INFO [app.llm.base] LLM 호출 model=claude-opus-5-5 call=1 input_tokens=1530 output_tokens=412 elapsed_ms=790.2 text_chars=1203
+2026-12-06 10:00:00,000 INFO [app.llm.base] LLM 호출 model=claude-haiku-5-5 call=1 input_tokens=1530 output_tokens=412 elapsed_ms=790.2 text_chars=1203
 ```
 
 | 로그 | 남기는 것 | 남기지 않는 것 |
@@ -395,7 +397,7 @@ LLM은 `LLM_PROVIDER`로 고릅니다.
 | 값 | 동작 |
 |---|---|
 | `mock` (기본) | API 키 없이 규칙 기반으로 추출합니다. `회사명:`, `포지션:`, `근무지:`, `경력:` 줄과 `[자격요건]`, `[우대사항]` 구역을 읽습니다. 테스트와 데모용입니다 |
-| `anthropic` | Claude API를 호출합니다. 모델은 `ANTHROPIC_MODEL`(기본 `claude-opus-5-5`)이고, 응답은 JSON 스키마로 강제합니다. 호출 한 번의 제한 시간은 `LLM_TIMEOUT_SECONDS`(기본 30초)입니다 |
+| `anthropic` | Claude API를 호출합니다. 모델은 `ANTHROPIC_MODEL`(기본 `claude-haiku-5-5`)이고, 응답은 JSON 스키마로 강제합니다. 호출 한 번의 제한 시간은 `LLM_TIMEOUT_SECONDS`(기본 30초)입니다. 정해진 항목을 뽑는 단순 추출이라 빠르고 저렴한 Haiku를 기본으로 씁니다. 서버 측 fallback은 쓰지 않습니다. 모델이 요청을 거절하면(`refusal`) 502로 응답합니다 |
 
 `anthropic`을 쓰려면 인증이 필요합니다. 터미널에서 `ant auth login`으로 Claude Console 계정에 로그인하거나(키 없이 동작), `.env`에 `ANTHROPIC_API_KEY`를 넣으세요.
 
@@ -403,9 +405,14 @@ LLM은 `LLM_PROVIDER`로 고릅니다.
 
 ```powershell
 alembic upgrade head
+alembic check
 ```
 
-표 8개와 ENUM 타입 `extraction_issue_type`이 만들어집니다. 되돌리려면 `alembic downgrade base`를 실행합니다.
+마이그레이션은 두 개입니다.
+- `0001_initial`: 표 8개와 ENUM 타입 `extraction_issue_type`을 만듭니다.
+- `0002_review_fixes`: 코드 리뷰를 반영합니다.
+
+`alembic check`가 `No new upgrade operations detected.`를 출력하면 모델과 DB 스키마가 일치한다는 뜻입니다. 되돌리려면 `alembic downgrade base`를 실행합니다.
 
 ### 5. 서버 실행과 확인
 
@@ -454,7 +461,9 @@ pytest
 | 종류 | 확인하는 것 | 실행 조건 |
 |---|---|---|
 | 단위·API 테스트 (31개) | 기술 이름 정규화, 검증 규칙 4가지, LLM 응답 파싱과 1회 재시도, 샘플 3개 mock 추출, 오류 응답 형식(404·422·502), 요청·LLM 로그에 원문이 없는지, health | 항상 |
-| DB 통합 테스트 (14개) | 정상 추출 → approved, 원문에 없는 기술 → needs_review, 중복 409, 매칭 점수(51.7 / 46.7 / 17.5), 기술 순위, 없는 id → 404 | `TEST_DATABASE_URL`이 있을 때 |
+| DB 통합 테스트 (15개) | 정상 추출 → approved, 원문에 없는 기술 → needs_review, 중복 409, 매칭 점수(51.7 / 46.7 / 17.5), 필수 기술 0개 공고의 필수 점수 0점, 기술 순위, 없는 id → 404 | `TEST_DATABASE_URL`이 있을 때 |
+
+PostgreSQL 18 테스트 DB를 지정해 실행한 결과는 `46 passed`입니다.
 
 DB 통합 테스트는 운영 DB와 다른 빈 DB가 필요합니다. 테스트가 표를 만들고, 끝나면 지웁니다.
 
@@ -496,7 +505,7 @@ AI에게 코드를 맡기기 전에 요구사항과 제약을 먼저 문서로 �
 
 ### 2. 구현은 AI에게 맡겼습니다
 
-각 단계 요청에는 입력, 출력, 제약을 구체적으로 적었습니다. 예를 들면 "응답은 JSON만, 30초 제한, 형식 오류면 1번만 재시도, 문제가 하나라도 있으면 needs_review"처럼 씁니다. AI가 판단해야 했던 세부 사항은 문서에 남기게 했습니다. 예를 들어 "필수·우대 기술이 0개인 공고는 해당 항목 만점"은 [docs/QUERIES.md](docs/QUERIES.md)에 있습니다.
+각 단계 요청에는 입력, 출력, 제약을 구체적으로 적었습니다. 예를 들면 "응답은 JSON만, 30초 제한, 형식 오류면 1번만 재시도, 문제가 하나라도 있으면 needs_review"처럼 씁니다. AI가 판단해야 했던 세부 사항은 문서에 남기게 했습니다. 문서로 남겨 두니 리뷰할 수 있었습니다. 예를 들어 AI는 "필수 기술이 0개인 공고는 필수 점수 만점"으로 정했습니다. 코드 리뷰에서 이 규칙 때문에 순위가 왜곡된다는 지적을 받고 0점으로 바꿨습니다. 그 이유도 [docs/QUERIES.md](docs/QUERIES.md#필수-기술이-0개인-공고는-필수-점수-0점)에 남겼습니다.
 
 ### 3. 체크리스트와 테스트로 검증했습니다
 
@@ -522,7 +531,27 @@ AI가 만든 코드를 그대로 믿지 않고 두 가지로 확인했습니다.
 | 요청하지 않은 기능 | 요청은 "LLM 실패는 502"였는데 AI가 타임아웃을 504로 따로 나눔 | 502 하나로 합침 |
 | 사용하지 않는 코드 | 테스트에서만 쓰는 필드(`llm_calls`) | 삭제 |
 
-이 과정에서 배운 점이 있습니다. AI는 요청을 "더 낫게" 바꾸려는 경향이 있습니다(504 분리처럼). 또 정상 경로는 잘 만들지만, 실패 경로의 부작용은 놓치기 쉽습니다(오류 로그에 원문이 찍히는 문제처럼). 그래서 요구사항은 숫자와 금지 사항으로 구체적으로 적고, 실패 경로는 테스트로 직접 확인하는 것이 중요했습니다.
+**사람의 코드 리뷰.** 그다음 사람에게 코드 리뷰를 받았습니다. 지적받은 여섯 가지는 다음과 같습니다.
+- 열 이름이 실제 값과 맞지 않음(`source_url`에 해시가 들어감)
+- `summary`가 NULL을 허용함
+- 쓰지 않는 열 세 개
+- FK 열 이름 불일치(`extraction_log_id`)
+- 기본 모델 선택
+- 필수 기술 0개인 공고의 점수 규칙
+
+이미 적용된 `0001`은 건드리지 않고 `0002` 마이그레이션으로 고쳤습니다. 그리고 다음 세 가지로 확인했습니다.
+- 데이터가 들어 있는 DB에서 `upgrade` → `downgrade` → `upgrade`를 돌려 봤습니다.
+- `alembic check`를 돌렸습니다.
+- 마이그레이션으로 만든 DB와 모델로 바로 만든 DB의 제약·인덱스를 비교했습니다.
+
+이 확인 과정에서 원래 지적에 없던 버그 두 개가 더 나왔습니다.
+
+| 발견한 문제 | 원인 | 수정 |
+|---|---|---|
+| `alembic` 명령이 실행되지 않음 | `alembic.ini`의 한글 주석을 OS 기본 인코딩(cp1252)으로 읽다가 실패 | `alembic.ini`를 영문(ASCII)으로만 작성 |
+| CHECK 제약 9개의 이름이 `ck_job_postings_ck_job_postings_status_valid`처럼 두 번 붙음 | `0001`에서 완성된 이름을 넘겼는데 이름 규칙이 한 번 더 적용됨. `alembic check`는 CHECK 이름을 비교하지 않아 그동안 드러나지 않음 | `0002`에서 9개 이름을 모두 바로잡음 |
+
+이 과정에서 배운 점이 있습니다. AI는 요청을 "더 낫게" 바꾸려는 경향이 있습니다(504 분리처럼). 또 정상 경로는 잘 만들지만, 실패 경로의 부작용은 놓치기 쉽습니다(오류 로그에 원문이 찍히는 문제처럼). 그래서 요구사항은 숫자와 금지 사항으로 구체적으로 적고, 실패 경로는 테스트로 직접 확인하는 것이 중요했습니다. 도구의 "통과"도 그 도구가 무엇을 비교하는지 알아야 믿을 수 있었습니다(CHECK 제약 이름처럼).
 
 ## 폴더 구조
 

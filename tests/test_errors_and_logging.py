@@ -18,7 +18,7 @@ SECRET_LINE = "이 문장은-로그에-남으면-안-되는-원문입니다"
 class EmptyPostingRepository:
     """공고가 하나도 없는 저장소."""
 
-    def find_id_by_source_url(self, source_url: str) -> int | None:
+    def find_id_by_source_hash(self, source_hash: str) -> int | None:
         return None
 
     def get_posting(self, posting_id: int):
