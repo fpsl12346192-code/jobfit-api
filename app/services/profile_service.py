@@ -1,12 +1,13 @@
 from collections.abc import Mapping
 
+from app.errors import NotFoundError
 from app.models import CandidateProfile
 from app.repositories.profile_repository import ProfileRepository
 from app.schemas import MatchOut, ProfileCreate, ProfileMatchesResponse, ProfileOut, ScoreDetail
 from app.skill_catalog import normalize_skill
 
 
-class ProfileNotFoundError(Exception):
+class ProfileNotFoundError(NotFoundError):
     def __init__(self, profile_id: int) -> None:
         super().__init__(f"프로필 {profile_id}번이 없습니다")
         self.profile_id = profile_id

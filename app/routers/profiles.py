@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.repositories.profile_repository import ProfileRepository
 from app.schemas import ProfileCreate, ProfileMatchesResponse, ProfileOut
-from app.services.profile_service import ProfileNotFoundError, ProfileService
+from app.services.profile_service import ProfileService
 
+# 없는 프로필(404)과 입력 오류(422)는 app/errors.py의 핸들러가 응답으로 바꾼다.
 router = APIRouter(prefix="/profiles", tags=["profiles"])
 
 
@@ -20,10 +21,7 @@ def create_profile(body: ProfileCreate, service: ProfileService = Depends(get_pr
 
 @router.get("/{profile_id}", response_model=ProfileOut)
 def get_profile(profile_id: int, service: ProfileService = Depends(get_profile_service)) -> ProfileOut:
-    try:
-        return service.get(profile_id)
-    except ProfileNotFoundError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return service.get(profile_id)
 
 
 @router.get("/{profile_id}/matches", response_model=ProfileMatchesResponse)
@@ -33,7 +31,4 @@ def get_matches(
     service: ProfileService = Depends(get_profile_service),
 ) -> ProfileMatchesResponse:
     """approved 공고와의 매칭 점수(100점 만점)를 높은 순으로 돌려준다."""
-    try:
-        return service.matches(profile_id, limit)
-    except ProfileNotFoundError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return service.matches(profile_id, limit)

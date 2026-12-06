@@ -2,38 +2,10 @@ import json
 
 import pytest
 
-from app.llm.base import LLMClient, LLMFormatError, RawCompletion
+from app.llm.base import LLMFormatError
 from app.llm.mock_client import MockLLMClient
 from app.services.extraction_validation import validate_extraction
-from tests.helpers import read_sample
-
-VALID_JSON = json.dumps(
-    {
-        "company_name": "테스트회사",
-        "title": "백엔드 개발자",
-        "location": None,
-        "career_min_years": 0,
-        "career_max_years": None,
-        "required_skills": ["Python"],
-        "preferred_skills": [],
-        "summary": ["한 줄", "두 줄", "세 줄"],
-    },
-    ensure_ascii=False,
-)
-
-
-class ScriptedClient(LLMClient):
-    """정해 둔 응답을 차례로 돌려주는 가짜 클라이언트."""
-
-    prompt_version = "test"
-
-    def __init__(self, replies: list[str]) -> None:
-        self.replies = list(replies)
-        self.calls = 0
-
-    def _complete(self, posting_text: str) -> RawCompletion:
-        self.calls += 1
-        return RawCompletion(self.replies.pop(0), input_tokens=10, output_tokens=5, model_name="fake")
+from tests.helpers import VALID_JSON, ScriptedClient, read_sample
 
 
 def test_valid_response_is_parsed_without_retry() -> None:

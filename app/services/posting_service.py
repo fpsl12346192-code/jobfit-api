@@ -2,6 +2,7 @@ import hashlib
 
 from sqlalchemy.exc import IntegrityError
 
+from app.errors import ConflictError, LLMFailedError, LLMTimeoutAppError, NotFoundError
 from app.llm.base import LLMClient, LLMError, LLMTimeoutError
 from app.models import (
     ExtractionIssue,
@@ -21,22 +22,16 @@ UNKNOWN_COMPANY = "(회사명 미확인)"
 UNKNOWN_TITLE = "(직무명 미확인)"
 
 
-class PostingNotFoundError(Exception):
+class PostingNotFoundError(NotFoundError):
     def __init__(self, posting_id: int) -> None:
         super().__init__(f"공고 {posting_id}번이 없습니다")
         self.posting_id = posting_id
 
 
-class DuplicatePostingError(Exception):
+class DuplicatePostingError(ConflictError):
     def __init__(self, posting_id: int) -> None:
         super().__init__(f"같은 원문의 공고가 이미 있습니다 (id={posting_id})")
         self.posting_id = posting_id
-
-
-class ExtractionFailedError(Exception):
-    def __init__(self, message: str, timed_out: bool = False) -> None:
-        super().__init__(message)
-        self.timed_out = timed_out
 
 
 def source_key(text: str) -> str:
@@ -62,8 +57,10 @@ class PostingService:
 
         try:
             outcome = self.llm.extract(text)
+        except LLMTimeoutError as exc:
+            raise LLMTimeoutAppError(str(exc)) from exc
         except LLMError as exc:
-            raise ExtractionFailedError(str(exc), timed_out=isinstance(exc, LLMTimeoutError)) from exc
+            raise LLMFailedError(str(exc)) from exc
 
         result = outcome.result
         issues = validate_extraction(text, result)

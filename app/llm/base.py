@@ -2,6 +2,7 @@
 
 import logging
 import re
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
@@ -63,11 +64,30 @@ def parse_extraction(raw_text: str) -> ExtractionResult:
 
 class LLMClient(ABC):
     prompt_version: str
+    model_name: str = "unknown"  # 요청한 모델. 실제 응답한 모델은 RawCompletion.model_name
     max_format_retries: int = 1
 
     @abstractmethod
     def _complete(self, posting_text: str) -> RawCompletion:
         """공고 원문을 보내고 응답 텍스트를 받는다. 실패하면 LLMError를 던진다."""
+
+    def _timed_complete(self, posting_text: str, call_no: int) -> RawCompletion:
+        # 로그에는 모델명, 토큰 수, 걸린 시간, 원문 글자 수만 남긴다. 원문과 API 키는 남기지 않는다.
+        started = time.perf_counter()
+        try:
+            raw = self._complete(posting_text)
+        except LLMError as exc:
+            logger.warning(
+                "LLM 호출 실패 model=%s call=%d elapsed_ms=%.1f error=%s",
+                self.model_name, call_no, (time.perf_counter() - started) * 1000, type(exc).__name__,
+            )
+            raise
+        logger.info(
+            "LLM 호출 model=%s call=%d input_tokens=%d output_tokens=%d elapsed_ms=%.1f text_chars=%d",
+            raw.model_name, call_no, raw.input_tokens, raw.output_tokens,
+            (time.perf_counter() - started) * 1000, len(posting_text),
+        )
+        return raw
 
     def extract(self, posting_text: str) -> ExtractionOutcome:
         input_tokens = 0
@@ -75,7 +95,7 @@ class LLMClient(ABC):
         last_error: LLMFormatError | None = None
 
         for call_no in range(1, self.max_format_retries + 2):
-            raw = self._complete(posting_text)
+            raw = self._timed_complete(posting_text, call_no)
             input_tokens += raw.input_tokens
             output_tokens += raw.output_tokens
             try:

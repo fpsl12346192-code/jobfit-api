@@ -20,6 +20,7 @@ class AnthropicLLMClient(LLMClient):
             options["api_key"] = api_key
         self._client = anthropic.Anthropic(**options)
         self._model = model
+        self.model_name = model
         self._timeout = timeout
 
     def _complete(self, posting_text: str) -> RawCompletion:

@@ -4,8 +4,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.llm import get_llm_client
+from app.main import app
 from app.models import Skill
-from tests.helpers import post_sample
+from tests.helpers import HallucinatingMockClient, post_sample
 
 
 def test_extract_clean_posting_is_approved(client: TestClient) -> None:
@@ -40,7 +42,22 @@ def test_same_text_twice_returns_409(client: TestClient) -> None:
     second = post_sample(client, "posting_1_backend.txt")
 
     assert second.status_code == 409
-    assert second.json()["detail"]["posting_id"] == first.json()["id"]
+    error = second.json()["error"]
+    assert error["code"] == "conflict"
+    assert f"id={first.json()['id']}" in error["message"]
+
+
+def test_skill_not_in_source_is_needs_review(client: TestClient) -> None:
+    # LLM이 원문에 없는 kubernetes를 필수 기술로 지어낸 경우
+    app.dependency_overrides[get_llm_client] = HallucinatingMockClient
+
+    body = post_sample(client, "posting_1_backend.txt").json()
+
+    assert body["status"] == "needs_review"
+    assert "kubernetes" in body["required_skills"]
+    issues = body["latest_extraction"]["issues"]
+    assert [(i["issue_type"], i["field_name"]) for i in issues] == [("hallucinated_skill", "required_skills")]
+    assert "kubernetes" in issues[0]["detail"].lower()
 
 
 def test_skills_are_reused(client: TestClient, db_session: Session) -> None:
@@ -69,9 +86,13 @@ def test_list_get_and_approve(client: TestClient) -> None:
 
 
 def test_missing_posting_returns_404(client: TestClient) -> None:
-    assert client.get("/postings/999").status_code == 404
+    response = client.get("/postings/999")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
     assert client.patch("/postings/999/approve").status_code == 404
 
 
 def test_blank_text_is_rejected(client: TestClient) -> None:
-    assert client.post("/postings/extract", json={"text": "   "}).status_code == 422
+    response = client.post("/postings/extract", json={"text": "   "})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"

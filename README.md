@@ -47,6 +47,36 @@ DB 설계는 [docs/ERD.md](docs/ERD.md)에 있습니다.
 - `effort: "low"`: 추출은 단순 작업이라 낮은 사고 수준으로 응답 시간을 줄입니다.
 - 서버 측 fallback(`fallbacks: "default"`, 베타): 안전 분류기가 요청을 거절하면 API가 같은 호출 안에서 다른 모델로 다시 처리합니다. 끄려면 `betas`와 `fallbacks` 인자를 지우면 됩니다.
 
+## 오류 응답
+
+모든 오류는 같은 형식으로 응답합니다([app/errors.py](app/errors.py)).
+
+```json
+{ "error": { "code": "not_found", "message": "공고 999번이 없습니다" } }
+```
+
+| 상태 | code | 경우 |
+|---|---|---|
+| 404 | `not_found` | 없는 공고·프로필 id, 없는 경로 |
+| 409 | `conflict` | 같은 원문의 공고를 다시 추출 |
+| 422 | `validation_error` | 입력 오류. message에는 필드와 이유만 담고 입력 값은 담지 않습니다 |
+| 502 | `llm_failed` | LLM 응답 형식 오류(1번 재시도 후), 인증 실패, API 오류, 거절 |
+| 504 | `llm_timeout` | LLM이 제한 시간(30초) 안에 답하지 않음 |
+| 500 | `internal_error` | 그 밖의 서버 오류(자세한 내용은 서버 로그에만 남김) |
+
+## 로그
+
+INFO 수준으로 표준 출력에 남깁니다([app/logging_config.py](app/logging_config.py), [app/llm/base.py](app/llm/base.py)).
+
+```text
+2026-12-06 10:00:00,000 INFO [app.request] POST /postings/extract 201 812.4ms
+2026-12-06 10:00:00,000 INFO [app.llm.base] LLM 호출 model=claude-opus-5-5 call=1 input_tokens=1530 output_tokens=412 elapsed_ms=790.2 text_chars=1203
+```
+
+- 요청 로그: 메서드, 경로, 상태 코드, 처리 시간. 쿼리 문자열과 본문은 남기지 않습니다.
+- LLM 로그: 모델명, 몇 번째 호출인지, 입력·출력 토큰 수, 걸린 시간, 원문 글자 수. 공고 원문과 API 키는 남기지 않습니다. 실패하면 WARNING으로 오류 종류만 남깁니다.
+- httpx·anthropic 라이브러리 로그는 요청 헤더가 찍힐 수 있어 WARNING 이상만 남깁니다.
+
 ## 준비물
 
 - Python 3.11 이상
@@ -165,7 +195,7 @@ Invoke-RestMethod "http://localhost:8000/stats/skills?limit=10"
 pytest
 ```
 
-- DB 없이 도는 테스트: health, 기술 이름 정규화, 검증 규칙 4가지, LLM 응답 파싱과 1회 재시도, 샘플 3개의 mock 추출 결과
+- DB 없이 도는 테스트: health, 기술 이름 정규화, 검증 규칙 4가지, LLM 응답 파싱과 1회 재시도, 샘플 3개의 mock 추출 결과, 오류 응답 형식(404·422·502·504), 요청 로그와 LLM 로그
 - DB 통합 테스트([tests/test_postings_api.py](tests/test_postings_api.py), [tests/test_profiles_api.py](tests/test_profiles_api.py)): 매칭 점수와 기술 순위 SQL은 이 테스트로만 확인됩니다. `TEST_DATABASE_URL`이 있을 때만 돕니다. 운영 DB와 다른 빈 DB를 만들어 지정하세요. 테스트가 표를 만들고 끝나면 지웁니다.
 
 ```powershell

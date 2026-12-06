@@ -82,8 +82,10 @@ def test_profile_without_skills_gets_only_career_points(client: TestClient, post
 
 
 def test_missing_profile_returns_404(client: TestClient) -> None:
-    assert client.get("/profiles/999").status_code == 404
-    assert client.get("/profiles/999/matches").status_code == 404
+    for path in ("/profiles/999", "/profiles/999/matches"):
+        response = client.get(path)
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
 
 
 def test_skill_stats_count_only_approved_postings(client: TestClient, posting_ids: dict[str, int]) -> None:
